@@ -4,6 +4,8 @@ A small winter decoration for the Paseo message composer.
 
 ![Paseo's message composer in a dark theme, with a snowcap along the top edge, frost in the corners, and snowflakes drifting above it](assets/composer-screenshot.png)
 
+[Watch the demo](assets/composer-demo.mp4) (MP4, 3.4 MB)
+
 ## What you'll see
 
 - Frost etched into the composer rim, with ice crystals in the upper-right and lower-left corners and a faint glint along the right edge.
