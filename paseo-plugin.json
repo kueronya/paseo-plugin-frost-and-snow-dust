@@ -2,5 +2,7 @@
   "id": "frost-and-snow-dust",
   "name": "Frost and Snow Dust",
   "description": "A frosted rim and a slow drift of snow along the inline composer.",
+  "icon": "assets/icon.png",
+  "media": ["assets/gallery-screenshot.png", "assets/gallery-demo.gif"],
   "requirements": { "paseo": ">=0.20.2" }
 }
