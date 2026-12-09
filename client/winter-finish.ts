@@ -34,6 +34,7 @@ export const winterPalette = `
 
 const cap = 12;
 const capInset = "calc(var(--winter-cap-inset, 16px) - 2px)";
+const focusOpacity = "--paseo-frost-focus-opacity";
 export const snowcapAnimation = "paseo-frost-and-snow-dust-accumulate";
 export const initialSnowcapScale = 1.5 / cap;
 export const thinSnowcap = { transform: `scaleY(${initialSnowcapScale})`, opacity: 0.46 };
@@ -58,13 +59,25 @@ export function winterFinish(input: {
   const { rim, capSurface, snowcap, upperRightCrystals, lowerLeftCrystals, rightEdgeEtch } = input;
 
   return `
+@property ${focusOpacity} {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
 @media (forced-colors: none) {
+  ${rim}::before,
+  ${capSurface}::before {
+    ${focusOpacity}: 1;
+  }
+
   ${rim}::before {
     content: "";
     position: absolute;
     inset: -1px;
     border-radius: inherit;
     pointer-events: none;
+    opacity: var(${focusOpacity});
     box-shadow: inset 0 0 0 1px ${ink("corner-highlight", 42)};
     background-image:
       radial-gradient(ellipse 52px 44px at 100% 1px, var(--winter-right-glint), transparent),
@@ -86,14 +99,14 @@ export function winterFinish(input: {
     mask-position: right top, right top, center, center, left bottom, center, center;
   }
 
-  ${rim}:focus-within::before {
-    opacity: 0.86;
+  ${rim}:focus-within::before,
+  ${capSurface}:focus-within::before {
+    ${focusOpacity}: 0.86;
   }
 
   /* The cap scales around its bottom edge, with a fixed-resolution mask. */
   ${capSurface}::before {
     --winter-cap-taper: min(34px, 10%);
-    --winter-cap-opacity: 1;
     content: "";
     position: absolute;
     inset: -${cap}px 0 auto;
@@ -101,7 +114,7 @@ export function winterFinish(input: {
     pointer-events: none;
     transform-origin: center bottom;
     transform: scaleY(1);
-    opacity: var(--winter-cap-opacity);
+    opacity: var(${focusOpacity});
     clip-path: polygon(
       0 ${cap}px,
       ${capInset} ${cap}px,
@@ -127,10 +140,6 @@ export function winterFinish(input: {
     mask-repeat: repeat-x;
     mask-mode: alpha;
   }
-
-  ${capSurface}:focus-within::before {
-    --winter-cap-opacity: 0.86;
-  }
 }
 
 /* Paseo's composer uses 26px corners in compact layouts and on primary-touch devices. */
@@ -141,6 +150,18 @@ export function winterFinish(input: {
 }
 
 @media (forced-colors: none) and (prefers-reduced-motion: no-preference) {
+  ${rim}::before,
+  ${capSurface}::before {
+    transition: ${focusOpacity} 150ms ease-in-out;
+  }
+
+  @starting-style {
+    ${rim}:focus-within::before,
+    ${capSurface}:focus-within::before {
+      ${focusOpacity}: 1;
+    }
+  }
+
   ${capSurface}::before {
     animation: ${snowcapAnimation} 30s linear both;
   }
@@ -151,9 +172,9 @@ export function winterFinish(input: {
       opacity: 0;
       animation-timing-function: ease-in-out;
     }
-    15% { transform: scaleY(${2.2 / cap}); opacity: calc(var(--winter-cap-opacity) * 0.84); }
-    36% { transform: scaleY(${4.3 / cap}); opacity: var(--winter-cap-opacity); }
-    to { transform: scaleY(1); opacity: var(--winter-cap-opacity); }
+    15% { transform: scaleY(${2.2 / cap}); opacity: calc(var(${focusOpacity}) * 0.84); }
+    36% { transform: scaleY(${4.3 / cap}); opacity: var(${focusOpacity}); }
+    to { transform: scaleY(1); opacity: var(${focusOpacity}); }
   }
 }
 `;

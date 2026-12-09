@@ -1,5 +1,5 @@
 import { Platform } from "react-native";
-import { composerFrost, composerRoot, releaseAttribute, rim } from "./stylesheet";
+import { composerFrost, composerRoot, releaseAttribute, rim, snowDriftAnimation } from "./stylesheet";
 import { initialSnowcapScale, snowcapAnimation, thinSnowcap } from "./winter-finish";
 
 const STYLE_ID = "paseo-plugin-frost-and-snow-dust";
@@ -15,7 +15,36 @@ interface WebStyle {
 interface StyleState {
   style: WebStyle;
   owners: Map<symbol, string>;
-  release?: { unmount: () => void; owners: number };
+  installations?: Map<symbol, StyleOwner>;
+  release?: { owners: number; refresh?(): void; unmount(): void };
+}
+
+interface StyleOwner {
+  client: FrostClient;
+  serverId?: string;
+}
+
+// The subset of Paseo's public client API used to identify a visible conversation.
+export interface FrostClient {
+  paseo: { hosts: { list(): Promise<{ self: { serverId: string } }> } };
+  workspaceLayout(workspaceId: string): WorkspaceLayout;
+}
+
+interface WorkspaceLayout {
+  get(): LayoutState;
+  subscribe(listener: () => void): () => void;
+}
+
+interface LayoutState {
+  panes: readonly { id: string; kind: string; activeTabId: string | null }[];
+  tabs: readonly LayoutTab[];
+  focusedPaneId: string | null;
+}
+
+interface LayoutTab {
+  id: string;
+  panelId: string;
+  params: Readonly<Record<string, string | number | undefined>>;
 }
 
 interface WebListeners {
@@ -27,6 +56,7 @@ interface WebDocument extends WebListeners {
   head: { append(style: WebStyle): void } | null;
   body: WebElement | null;
   defaultView: WebView | null;
+  timeline: { currentTime: number | null };
   getElementById(id: string): WebElement | null;
   createElement(tag: "style"): WebStyle;
   createElement(tag: "div"): WebElement;
@@ -35,6 +65,7 @@ interface WebDocument extends WebListeners {
 
 interface WebEvent {
   target: WebElement | null;
+  animationName?: string;
 }
 
 interface Box {
@@ -47,7 +78,8 @@ interface Box {
 interface WebAnimation {
   animationName?: string;
   currentTime: number | null;
-  effect: { getComputedTiming(): { progress: number | null } } | null;
+  startTime: number | null;
+  effect: { target: WebElement | null; getComputedTiming(): { progress: number | null } } | null;
   readonly finished: Promise<unknown>;
   play(): void;
   cancel(): void;
@@ -75,6 +107,7 @@ interface WebElement {
 }
 
 interface WebView extends WebListeners {
+  performance: { now(): number };
   getComputedStyle(element: WebElement, pseudo?: string): {
     backgroundColor: string;
     borderRadius: string;
@@ -101,13 +134,44 @@ interface WebMutation {
 }
 
 const pendingMessage = '[data-testid="user-message"][aria-busy="true"]';
-const workspacePane = '[data-workspace-drop-pane][data-workspace-drop-zone="content"]';
 const firstPrompt = '[data-message-id$=":initial-message"]';
+const workspacePrefix = "workspace-deck-entry-";
+const panePrefix = "workspace-pane-";
+const workspaceEntry = `[data-testid^="${workspacePrefix}"]`;
+const workspacePane = `[data-testid^="${panePrefix}"]`;
+const explorerPane = '[data-testid="workspace-explorer-sidebar"]';
+
+interface SnowClock {
+  cap?: number;
+  near?: number;
+  far?: number;
+  thin?: boolean;
+  firstMessageId?: string;
+}
+
+interface DraftSnow {
+  clock: SnowClock;
+  sent?: DraftHandoff;
+}
+
+interface WorkspaceSnow {
+  owner: StyleOwner;
+  layout: LayoutState;
+  drafts: Map<string, DraftSnow>;
+  stop(): void;
+}
+
+interface ComposerSnow {
+  clock: SnowClock;
+  key?: string;
+  draft?: DraftSnow;
+}
 
 interface DraftHandoff {
   id: string;
-  pane: WebElement;
+  workspace: WebElement;
   row: WebElement;
+  draft: DraftSnow;
 }
 
 interface ActiveDrop {
@@ -118,7 +182,7 @@ interface ActiveDrop {
   remove(): void;
 }
 
-export function mountComposerFrost(): () => void {
+export function mountComposerFrost(client: FrostClient): () => void {
   if (Platform.OS !== "web") return () => {};
   const document = Reflect.get(globalThis, "document") as WebDocument | undefined;
   if (!document?.head) return () => {};
@@ -137,12 +201,25 @@ export function mountComposerFrost(): () => void {
   } else if (style.textContent !== composerFrost) {
     style.textContent = composerFrost;
   }
+  const installation: StyleOwner = { client };
+  const installations = (state.installations ??= new Map());
   owners.set(owner, composerFrost);
-  const release = (state.release ??= { unmount: mountSnowRelease(document), owners: 0 });
+  installations.set(owner, installation);
+  const release = (state.release ??= { owners: 0, unmount: () => {} });
+  if (!release.refresh) {
+    release.unmount();
+    Object.assign(release, mountSnowRelease(document, installations));
+  }
   release.owners++;
+  void client.paseo.hosts.list().then(({ self }) => {
+    if (!owners.has(owner)) return;
+    installation.serverId = self.serverId;
+    release.refresh?.();
+  }, () => {});
 
   return () => {
     if (!owners.delete(owner)) return;
+    installations.delete(owner);
     if (--release.owners === 0) {
       release.unmount();
       delete state.release;
@@ -157,25 +234,108 @@ export function mountComposerFrost(): () => void {
     let remainingStyles = "";
     for (const css of owners.values()) remainingStyles = css;
     if (style.textContent !== remainingStyles) style.textContent = remainingStyles;
+    release.refresh?.();
   };
 }
 
-function mountSnowRelease(document: WebDocument): () => void {
+function mountSnowRelease(document: WebDocument, installations: Map<symbol, StyleOwner>) {
   const view = document.defaultView;
   const body = document.body;
-  if (!view?.MutationObserver || !body) return () => {};
+  if (!view?.MutationObserver || !body) return { refresh() {}, unmount() {} };
 
   const reducedMotion = view.matchMedia("(prefers-reduced-motion: reduce)");
   const forcedColors = view.matchMedia("(forced-colors: active)");
   const seen = new WeakSet<WebElement>();
-  const draftSends = new WeakMap<WebElement, DraftHandoff>();
-  const drops = new Map<WebElement, ActiveDrop>();
+  const drops = new Map<WebElement | DraftSnow, ActiveDrop>();
   const stillRidges = new Map<WebElement, WebAnimation>();
+  let composerSnow = new WeakMap<WebElement, ComposerSnow>();
+  const workspaces = new Map<string, WorkspaceSnow>();
+  const agentClocks = new Map<string, SnowClock>();
   let latestComposer: WebElement | null = null;
+
+  function workspaceSnow(key: string, serverId: string, workspaceId: string): WorkspaceSnow | undefined {
+    const existing = workspaces.get(key);
+    if (existing) return existing;
+    const owner = Array.from(installations.values()).find(candidate => candidate.serverId === serverId);
+    if (!owner) return;
+
+    const layout = owner.client.workspaceLayout(workspaceId);
+    const workspace: WorkspaceSnow = { owner, layout: layout.get(), drafts: new Map(), stop: () => {} };
+    workspace.stop = layout.subscribe(() => {
+      workspace.layout = layout.get();
+      // Paseo retargets the draft's tab to the created agent, including when it is hidden.
+      for (const [tabId, draft] of workspace.drafts) {
+        const tab = workspace.layout.tabs.find(candidate => candidate.id === tabId);
+        if (tab?.panelId === "paseo/draft") continue;
+        const agentId = getAgentId(tab);
+        if (agentId) agentClocks.set(agentClockKey(serverId, agentId), draft.clock);
+        workspace.drafts.delete(tabId);
+      }
+    });
+    workspaces.set(key, workspace);
+    return workspace;
+  }
+
+  function bindSnowClock(composer: WebElement): ComposerSnow {
+    const previous = composerSnow.get(composer);
+    const location = readWorkspace(composer);
+    const workspace = location && workspaceSnow(location.key, location.serverId, location.workspaceId);
+    const tab = workspace && visibleTab(composer, workspace.layout);
+    const agentId = getAgentId(tab);
+    let binding: ComposerSnow;
+
+    if (agentId && location) {
+      const key = agentClockKey(location.serverId, agentId);
+      const clock = agentClocks.get(key) ?? (previous?.key === undefined ? previous?.clock : undefined) ?? {};
+      agentClocks.set(key, clock);
+      binding = { key, clock };
+    } else if (tab?.panelId === "paseo/draft" && workspace && location) {
+      const key = `${location.key}/draft/${tab.id}`;
+      const draft = workspace.drafts.get(tab.id) ?? (previous?.key === key ? previous.draft : undefined) ?? {
+        clock: (previous?.key === undefined ? previous?.clock : undefined) ?? {},
+      };
+      workspace.drafts.set(tab.id, draft);
+      binding = { key, clock: draft.clock, draft };
+    } else {
+      binding = previous ?? { clock: {} };
+    }
+
+    composerSnow.set(composer, binding);
+    return binding;
+  }
+
+  function syncComposerSnow(composer: WebElement): ComposerSnow | undefined {
+    if (!composer.isConnected || forcedColors.matches) return;
+    const border = composer.querySelector(rim);
+    const surface = border?.parentElement;
+    if (!border || !surface || border.getBoundingClientRect().height <= 0) return;
+    const binding = bindSnowClock(composer);
+    const { clock } = binding;
+    if (reducedMotion.matches) {
+      if (clock.thin) setThinSnowcap(border, surface);
+      return binding;
+    }
+
+    // Both layers use the same keyframes, but each belongs to a different element.
+    const animations = surface.getAnimations({ subtree: true });
+    const now = document.timeline.currentTime;
+    clock.cap = syncAnimation(animations.find(a => a.animationName === snowcapAnimation), clock.cap, now);
+    clock.near = syncAnimation(animations.find(a => a.animationName === snowDriftAnimation && a.effect?.target === border), clock.near, now);
+    clock.far = syncAnimation(animations.find(a => a.animationName === snowDriftAnimation && a.effect?.target === surface), clock.far, now);
+    return binding;
+  }
+
+  function syncRestartedSnow(event: WebEvent) {
+    if (event.animationName !== snowcapAnimation && event.animationName !== snowDriftAnimation) return;
+    const composer = event.target?.closest(composerRoot);
+    if (composer) syncComposerSnow(composer);
+  }
 
   function rememberComposer(event: WebEvent) {
     const composer = event.target?.closest?.(composerRoot);
-    if (composer) latestComposer = composer;
+    if (!composer) return;
+    latestComposer = composer;
+    if (!composerSnow.has(composer)) syncComposerSnow(composer);
   }
 
   function relatedComposer(row: WebElement): WebElement | null {
@@ -189,16 +349,20 @@ function mountSnowRelease(document: WebDocument): () => void {
     if (!composer) return;
     seen.add(row);
 
-    const pane = composer.closest(workspacePane);
     const id = row.closest(firstPrompt)?.getAttribute("data-message-id");
-    if (id && pane && row.closest(workspacePane) === pane) {
-      const previous = draftSends.get(pane);
-      if (previous?.id === id && (previous.row.isConnected || drops.get(pane)?.handoff?.id === id)) return;
-      const handoff = { id, pane, row };
-      draftSends.set(pane, handoff);
+    const workspace = composer.closest(workspaceEntry);
+    const snow = composerSnow.get(composer);
+    const draft = snow?.draft;
+    if (id && draft && workspace?.contains(row)) {
+      const previous = draft.sent;
+      if (previous?.id === id && (previous.row.isConnected || drops.has(draft))) return;
+      const handoff = { id, workspace, row, draft };
+      draft.sent = handoff;
+      draft.clock.firstMessageId = id;
       releaseSnow(composer, handoff);
       return;
     }
+    if (id && snow?.clock.firstMessageId === id) return;
     releaseSnow(composer);
   }
 
@@ -210,24 +374,25 @@ function mountSnowRelease(document: WebDocument): () => void {
     if (bounds.width <= 0 || bounds.height <= 0 || typeof surface.animate !== "function") return;
 
     const { buildup, amount, opacity } = readSnowcap(view, surface);
+    const clock = syncComposerSnow(composer)?.clock;
+    if (!clock) return;
     if (buildup) {
+      clock.cap = document.timeline.currentTime ?? view.performance.now();
       buildup.currentTime = 0;
       buildup.play();
+      buildup.startTime = clock.cap;
     }
-
     if (reducedMotion.matches) {
-      if (!stillRidges.has(border)) {
-        stillRidges.set(border, surface.animate([thinSnowcap], {
-          duration: 0,
-          fill: "both",
-          pseudoElement: "::before",
-        }));
-      }
-      return;
+      clock.thin = true;
+      setThinSnowcap(border, surface);
     }
 
-    if (opacity < 0.02) return;
-    const anchor = handoff?.pane ?? border;
+    for (const otherComposer of Array.from(body.querySelectorAll(composerRoot))) {
+      if (otherComposer !== composer && composerSnow.get(otherComposer)?.clock === clock) syncComposerSnow(otherComposer);
+    }
+
+    if (reducedMotion.matches || opacity < 0.02) return;
+    const anchor = handoff?.draft ?? border;
     drops.get(anchor)?.remove();
     const drop = createDrop(document, view, body, border, bounds, amount);
     if (!drop) return;
@@ -240,18 +405,36 @@ function mountSnowRelease(document: WebDocument): () => void {
     void drop.finished.then(remove);
   }
 
+  function setThinSnowcap(border: WebElement, surface: WebElement) {
+    if (stillRidges.has(border)) return;
+    stillRidges.set(border, surface.animate([thinSnowcap], {
+      duration: 0,
+      fill: "both",
+      pseudoElement: "::before",
+    }));
+  }
+
   const observer = new view.MutationObserver((records) => {
+    const changedComposers = new Set<WebElement>();
     for (const record of records) {
       if (record.type === "childList") {
+        const composer = record.target.closest?.(composerRoot);
+        if (composer) changedComposers.add(composer);
         for (const node of Array.from(record.addedNodes)) {
           if (node.matches?.(pendingMessage)) releaseOnPending(node);
           for (const row of Array.from(node.querySelectorAll?.(pendingMessage) ?? [])) releaseOnPending(row);
+          if (node.matches?.(composerRoot)) changedComposers.add(node);
+          for (const added of Array.from(node.querySelectorAll?.(composerRoot) ?? [])) changedComposers.add(added);
         }
+      } else if (record.target.matches('[aria-selected="true"]')) {
+        const pane = record.target.closest(workspacePane) ?? record.target.closest(workspaceEntry);
+        for (const composer of Array.from(pane?.querySelectorAll(composerRoot) ?? [])) changedComposers.add(composer);
       } else if (record.target.isConnected && record.target.matches(pendingMessage)) {
         releaseOnPending(record.target);
       }
     }
 
+    for (const composer of changedComposers) syncComposerSnow(composer);
     checkDropPositions();
     for (const [border, animation] of stillRidges) {
       if (border.isConnected) continue;
@@ -293,27 +476,84 @@ function mountSnowRelease(document: WebDocument): () => void {
     for (const { remove } of drops.values()) remove();
     for (const animation of stillRidges.values()) animation.cancel();
     stillRidges.clear();
+    for (const workspace of workspaces.values()) workspace.drafts.clear();
+    agentClocks.clear();
+    composerSnow = new WeakMap();
   }
 
+  const refresh = () => {
+    const activeOwners = new Set(installations.values());
+    for (const [key, workspace] of workspaces) {
+      if (activeOwners.has(workspace.owner)) continue;
+      workspace.stop();
+      workspaces.delete(key);
+    }
+    for (const composer of Array.from(body.querySelectorAll(composerRoot))) syncComposerSnow(composer);
+  };
+
+  refresh();
   observer.observe(document.getElementById("root") ?? body, {
-    subtree: true, childList: true, attributeFilter: ["aria-busy"],
+    subtree: true, childList: true, attributeFilter: ["aria-busy", "aria-selected"],
   });
   document.addEventListener("keydown", rememberComposer, true);
   document.addEventListener("click", rememberComposer, true);
+  document.addEventListener("animationstart", syncRestartedSnow, true);
   document.addEventListener("scroll", checkDropPositions, true);
   view.addEventListener("resize", checkDropPositions);
   reducedMotion.addEventListener("change", clearEffects);
   forcedColors.addEventListener("change", clearEffects);
-  return () => {
-    observer.disconnect();
-    document.removeEventListener("keydown", rememberComposer, true);
-    document.removeEventListener("click", rememberComposer, true);
-    document.removeEventListener("scroll", checkDropPositions, true);
-    view.removeEventListener("resize", checkDropPositions);
-    reducedMotion.removeEventListener("change", clearEffects);
-    forcedColors.removeEventListener("change", clearEffects);
-    clearEffects();
+  return {
+    refresh,
+    unmount() {
+      observer.disconnect();
+      document.removeEventListener("keydown", rememberComposer, true);
+      document.removeEventListener("click", rememberComposer, true);
+      document.removeEventListener("animationstart", syncRestartedSnow, true);
+      document.removeEventListener("scroll", checkDropPositions, true);
+      view.removeEventListener("resize", checkDropPositions);
+      reducedMotion.removeEventListener("change", clearEffects);
+      forcedColors.removeEventListener("change", clearEffects);
+      clearEffects();
+      for (const workspace of workspaces.values()) workspace.stop();
+      workspaces.clear();
+    },
   };
+}
+
+function syncAnimation(animation: WebAnimation | undefined, startedAt: number | undefined, now: number | null) {
+  if (!animation) return startedAt;
+  const start = startedAt ?? animation.startTime ?? now;
+  if (start !== null && (animation.startTime === null || Math.abs(animation.startTime - start) > 0.001)) {
+    animation.startTime = start;
+  }
+  return start ?? undefined;
+}
+
+function readWorkspace(composer: WebElement) {
+  // Stock Paseo labels the workspace wrapper and desktop panes independently of the chat history.
+  const key = composer.closest(workspaceEntry)?.getAttribute("data-testid")?.slice(workspacePrefix.length);
+  const divider = key?.indexOf(":") ?? -1;
+  if (!key || divider <= 0 || divider === key.length - 1) return;
+  return { key, serverId: key.slice(0, divider), workspaceId: key.slice(divider + 1) };
+}
+
+function visibleTab(composer: WebElement, layout: LayoutState): LayoutTab | undefined {
+  const paneId = composer.closest(workspacePane)?.getAttribute("data-testid")?.slice(panePrefix.length);
+  const explorer = !paneId && composer.closest(explorerPane);
+  // A compact sheet takes tab focus while the main pane's own composer stays mounted.
+  const pane = layout.panes.find(candidate => explorer
+    ? candidate.kind === "explorer"
+    : candidate.id === (paneId ?? layout.focusedPaneId));
+  return layout.tabs.find(tab => tab.id === pane?.activeTabId);
+}
+
+function getAgentId(tab: LayoutTab | undefined): string | undefined {
+  const agentId = tab?.params.agentId;
+  return tab?.panelId === "paseo/agent" && typeof agentId === "string" && agentId ? agentId : undefined;
+}
+
+function agentClockKey(serverId: string, agentId: string): string {
+  return `${serverId}/agent/${agentId}`;
 }
 
 function composerRegion(row: WebElement): WebElement | null {
@@ -324,24 +564,28 @@ function composerRegion(row: WebElement): WebElement | null {
 }
 
 function draftSuccessor(handoff: DraftHandoff): WebElement | null {
-  const { pane, id } = handoff;
-  if (!pane.isConnected) return null;
-  if (!handoff.row.isConnected) {
-    const replacement = Array.from(pane.querySelectorAll('[data-testid="user-message"]')).find((row) =>
-      row.closest(firstPrompt)?.getAttribute("data-message-id") === id,
+  const { workspace, id } = handoff;
+  if (!workspace.isConnected) return null;
+  if (!handoff.row.isConnected || handoff.row.getBoundingClientRect().height <= 0) {
+    const replacement = Array.from(workspace.querySelectorAll('[data-testid="user-message"]')).find((row) =>
+      row.closest(firstPrompt)?.getAttribute("data-message-id") === id && row.getBoundingClientRect().height > 0,
     );
     if (!replacement) return null;
     handoff.row = replacement;
   }
   const region = composerRegion(handoff.row);
-  if (!region || !pane.contains(region) || handoff.row.getBoundingClientRect().height <= 0) return null;
+  if (!region || !workspace.contains(region) || handoff.row.getBoundingClientRect().height <= 0) return null;
   return Array.from(region.querySelectorAll(rim)).find((border) =>
     border.querySelector("[data-composer-input]") && border.getBoundingClientRect().height > 0,
   ) ?? null;
 }
 
+function findSnowcapBuildup(surface: WebElement) {
+  return surface.getAnimations({ subtree: true }).find((animation) => animation.animationName === snowcapAnimation);
+}
+
 function readSnowcap(view: WebView, surface: WebElement) {
-  const buildup = surface.getAnimations({ subtree: true }).find((animation) => animation.animationName === snowcapAnimation);
+  const buildup = findSnowcapBuildup(surface);
   const { transform, opacity } = view.getComputedStyle(surface, "::before");
   const scale = transform.startsWith("matrix(") ? Number(transform.split(",")[3]) : NaN;
   const amount = Number.isFinite(scale)
