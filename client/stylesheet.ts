@@ -3,6 +3,7 @@ import { winterFinish, winterPalette } from "./winter-finish";
 
 export const composerRoot = '[data-testid="message-input-root"]';
 export const releaseAttribute = "data-paseo-frost-release";
+export const snowDriftAnimation = "paseo-frost-and-snow-dust-drift";
 const inlineRoot = `:where(${composerRoot}:not(:has([data-testid="composer-fullscreen"])))`;
 // EditingTextInput adds one web wrapper compared with read-only composer text.
 const editorPath = `* > * > * > [data-composer-input]`;
@@ -55,7 +56,7 @@ ${winterFinish({ rim, capSurface: rimParent, snowcap, upperRightCrystals, lowerL
     mask-composite: intersect;
     pointer-events: none;
     opacity: var(--snow-opacity);
-    animation: paseo-frost-and-snow-dust-drift var(--snow-duration) steps(var(--snow-half-steps)) var(--snow-delay) infinite;
+    animation: ${snowDriftAnimation} var(--snow-duration) steps(var(--snow-half-steps)) var(--snow-delay) infinite;
   }
 
   ${rimParent}::after {
@@ -83,7 +84,7 @@ ${winterFinish({ rim, capSurface: rimParent, snowcap, upperRightCrystals, lowerL
   }
 
   /* The fade stays fixed at the edges while each pattern moves down one full tile. */
-  @keyframes paseo-frost-and-snow-dust-drift {
+  @keyframes ${snowDriftAnimation} {
     from { mask-position: center, 50% var(--snow-offset); }
     50% { mask-position: center, calc(50% + var(--snow-drift)) calc(var(--snow-offset) + var(--snow-tile-height) / 2); }
     to { mask-position: center, 50% calc(var(--snow-offset) + var(--snow-tile-height)); }

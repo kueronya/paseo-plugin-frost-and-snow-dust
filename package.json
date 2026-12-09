@@ -3,7 +3,15 @@
   "version": "0.1.0",
   "license": "MIT",
   "private": true,
-  "files": ["paseo-plugin.json", "index.client.tsx", "client/", "scripts/generate-textures.py", "tsconfig.json"],
+  "files": [
+    "paseo-plugin.json",
+    "OVERVIEW.md",
+    "assets/",
+    "index.client.tsx",
+    "client/",
+    "scripts/generate-textures.py",
+    "tsconfig.json"
+  ],
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "esbuild index.client.tsx --bundle --platform=neutral --target=es2020 --format=cjs --external:react-native --outfile=dist/index.client.cjs"

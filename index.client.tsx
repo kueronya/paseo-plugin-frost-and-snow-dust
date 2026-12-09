@@ -1,5 +1,5 @@
-import { mountComposerFrost } from "./client/web";
+import { mountComposerFrost, type FrostClient } from "./client/web";
 
-export default function contribute(): () => void {
-  return mountComposerFrost();
+export default function contribute(client: FrostClient): () => void {
+  return mountComposerFrost(client);
 }
