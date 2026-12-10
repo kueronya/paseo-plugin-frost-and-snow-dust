@@ -8,8 +8,13 @@ const inlineRoot = `:where(${composerRoot}:not(:has([data-testid="composer-fulls
 // EditingTextInput adds one web wrapper compared with read-only composer text.
 const editorPath = `* > * > * > [data-composer-input]`;
 const readOnlyPath = `* > * > [data-testid="composer-readonly-content"]`;
-export const rim = `${inlineRoot} :has(> ${editorPath}, > ${readOnlyPath})`;
-const rimParent = `${inlineRoot} :has(> * > ${editorPath}, > * > ${readOnlyPath})`;
+const composerBody = `${inlineRoot} :has(> * > ${editorPath}, > * > ${readOnlyPath})`;
+// The editor stays mounted. Its adjacent overlay wrapper gains a child only
+// while Paseo shows the dictation or realtime voice controls.
+const voiceBar = "+ :last-child:not(:empty)";
+export const activeVoiceOverlay = `${composerBody} ${voiceBar}`;
+const rimParent = `${composerBody}:not(:has(${voiceBar}))`;
+export const rim = `${rimParent} > :has(> ${editorPath}, > ${readOnlyPath})`;
 
 export const composerFrost = `
 ${rimParent} {

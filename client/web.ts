@@ -1,5 +1,5 @@
 import { Platform } from "react-native";
-import { composerFrost, composerRoot, releaseAttribute, rim, snowDriftAnimation } from "./stylesheet";
+import { activeVoiceOverlay, composerFrost, composerRoot, releaseAttribute, rim, snowDriftAnimation } from "./stylesheet";
 import { initialSnowcapScale, snowcapAnimation, thinSnowcap } from "./winter-finish";
 
 const STYLE_ID = "paseo-plugin-frost-and-snow-dust";
@@ -143,6 +143,7 @@ const explorerPane = '[data-testid="workspace-explorer-sidebar"]';
 
 interface SnowClock {
   cap?: number;
+  voicePausedAt?: number;
   near?: number;
   far?: number;
   thin?: boolean;
@@ -246,6 +247,7 @@ function mountSnowRelease(document: WebDocument, installations: Map<symbol, Styl
   const reducedMotion = view.matchMedia("(prefers-reduced-motion: reduce)");
   const forcedColors = view.matchMedia("(forced-colors: active)");
   const seen = new WeakSet<WebElement>();
+  const voiceOrigins = new WeakSet<WebElement>();
   const drops = new Map<WebElement | DraftSnow, ActiveDrop>();
   const stillRidges = new Map<WebElement, WebAnimation>();
   let composerSnow = new WeakMap<WebElement, ComposerSnow>();
@@ -306,11 +308,27 @@ function mountSnowRelease(document: WebDocument, installations: Map<symbol, Styl
 
   function syncComposerSnow(composer: WebElement): ComposerSnow | undefined {
     if (!composer.isConnected || forcedColors.matches) return;
+    const now = document.timeline.currentTime;
+    const overlay = composer.querySelector(activeVoiceOverlay);
+    if (overlay) {
+      if (overlay.getBoundingClientRect().height <= 0) return;
+      const binding = bindSnowClock(composer);
+      if (now !== null && binding.clock.voicePausedAt === undefined) {
+        binding.clock.voicePausedAt = now;
+        voiceOrigins.add(composer);
+        latestComposer = composer;
+      }
+      return binding;
+    }
     const border = composer.querySelector(rim);
     const surface = border?.parentElement;
     if (!border || !surface || border.getBoundingClientRect().height <= 0) return;
     const binding = bindSnowClock(composer);
     const { clock } = binding;
+    if (now !== null && clock.voicePausedAt !== undefined) {
+      if (clock.cap !== undefined) clock.cap += now - clock.voicePausedAt;
+      delete clock.voicePausedAt;
+    }
     if (reducedMotion.matches) {
       if (clock.thin) setThinSnowcap(border, surface);
       return binding;
@@ -318,7 +336,6 @@ function mountSnowRelease(document: WebDocument, installations: Map<symbol, Styl
 
     // Both layers use the same keyframes, but each belongs to a different element.
     const animations = surface.getAnimations({ subtree: true });
-    const now = document.timeline.currentTime;
     clock.cap = syncAnimation(animations.find(a => a.animationName === snowcapAnimation), clock.cap, now);
     clock.near = syncAnimation(animations.find(a => a.animationName === snowDriftAnimation && a.effect?.target === border), clock.near, now);
     clock.far = syncAnimation(animations.find(a => a.animationName === snowDriftAnimation && a.effect?.target === surface), clock.far, now);
@@ -335,6 +352,9 @@ function mountSnowRelease(document: WebDocument, installations: Map<symbol, Styl
     const composer = event.target?.closest?.(composerRoot);
     if (!composer) return;
     latestComposer = composer;
+    // The pending row can arrive after the voice bar has closed. A new
+    // interaction in the text composer makes subsequent sends ordinary again.
+    if (voiceOrigins.has(composer) && !composer.querySelector(activeVoiceOverlay)) voiceOrigins.delete(composer);
     if (!composerSnow.has(composer)) syncComposerSnow(composer);
   }
 
@@ -367,29 +387,28 @@ function mountSnowRelease(document: WebDocument, installations: Map<symbol, Styl
   }
 
   function releaseSnow(composer: WebElement, handoff?: DraftHandoff) {
-    const border = composer.querySelector(rim);
-    const surface = border?.parentElement;
-    if (!border?.isConnected || !surface || forcedColors.matches || !view || !body) return;
-    const bounds = border.getBoundingClientRect();
-    if (bounds.width <= 0 || bounds.height <= 0 || typeof surface.animate !== "function") return;
-
-    const { buildup, amount, opacity } = readSnowcap(view, surface);
+    if (!view || !body || forcedColors.matches) return;
     const clock = syncComposerSnow(composer)?.clock;
     if (!clock) return;
-    if (buildup) {
-      clock.cap = document.timeline.currentTime ?? view.performance.now();
-      buildup.currentTime = 0;
-      buildup.play();
-      buildup.startTime = clock.cap;
-    }
-    if (reducedMotion.matches) {
-      clock.thin = true;
-      setThinSnowcap(border, surface);
+    const now = document.timeline.currentTime ?? view.performance.now();
+    if (voiceOrigins.delete(composer) || clock.voicePausedAt !== undefined) {
+      resetSnowcap(clock, now);
+      return;
     }
 
-    for (const otherComposer of Array.from(body.querySelectorAll(composerRoot))) {
-      if (otherComposer !== composer && composerSnow.get(otherComposer)?.clock === clock) syncComposerSnow(otherComposer);
+    const border = composer.querySelector(rim);
+    const surface = border?.parentElement;
+    if (!border?.isConnected || !surface || typeof surface.animate !== "function") return;
+    const bounds = border.getBoundingClientRect();
+    if (bounds.width <= 0 || bounds.height <= 0) return;
+
+    const { buildup, amount, opacity } = readSnowcap(view, surface);
+    if (buildup) {
+      buildup.currentTime = 0;
+      buildup.play();
+      buildup.startTime = now;
     }
+    resetSnowcap(clock, now);
 
     if (reducedMotion.matches || opacity < 0.02) return;
     const anchor = handoff?.draft ?? border;
@@ -403,6 +422,15 @@ function mountSnowRelease(document: WebDocument, installations: Map<symbol, Styl
     };
     drops.set(anchor, { border, bounds, handoff, position: drop.position, remove });
     void drop.finished.then(remove);
+  }
+
+  function resetSnowcap(clock: SnowClock, now: number) {
+    clock.cap = now;
+    if (clock.voicePausedAt !== undefined) clock.voicePausedAt = now;
+    if (reducedMotion.matches) clock.thin = true;
+    for (const composer of Array.from(body?.querySelectorAll(composerRoot) ?? [])) {
+      if (composerSnow.get(composer)?.clock === clock) syncComposerSnow(composer);
+    }
   }
 
   function setThinSnowcap(border: WebElement, surface: WebElement) {
@@ -447,6 +475,10 @@ function mountSnowRelease(document: WebDocument, installations: Map<symbol, Styl
   function checkDropPositions() {
     for (const drop of drops.values()) {
       let border = drop.border;
+      if (border.closest(composerRoot)?.querySelector(activeVoiceOverlay)) {
+        drop.remove();
+        continue;
+      }
       let current = border.getBoundingClientRect();
       if (drop.handoff && (!border.isConnected || current.width <= 0 || current.height <= 0)) {
         const successor = draftSuccessor(drop.handoff);

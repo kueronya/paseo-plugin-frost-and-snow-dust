@@ -11,6 +11,7 @@ A small winter decoration for the Paseo message composer.
 - Frost etched into the composer rim, with ice crystals in the upper-right and lower-left corners and a faint glint along the right edge.
 - A snowcap that starts as a light dusting and fills in over about 30 seconds, thinning toward the rounded corners.
 - Two layers of snowflakes drifting slowly above the composer.
+- The frost and snow disappear while the voice bar is open. Canceling or editing a recording brings back the same pile. Sending from voice leaves a thin dusting.
 - A short snowfall when you send. As soon as Paseo shows your message as pending, the snowcap breaks into clumps that tumble across the composer for about half a second. This works for the first message from a new workspace draft too, and the falling snow follows you into the new chat.
 
 The colors come from the active Paseo theme, so the frost fits in with Light, Dark, and the other built-in themes. Light themes get blue ice lines, and dark themes get pale frost.
