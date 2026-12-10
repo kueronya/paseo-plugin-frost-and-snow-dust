@@ -86,6 +86,7 @@ interface WebAnimation {
 }
 
 interface WebElement {
+  value?: string;
   parentElement: WebElement | null;
   isConnected: boolean;
   style: { setProperty(name: string, value: string): void };
@@ -129,12 +130,14 @@ interface WebView extends WebListeners {
 
 interface WebMutation {
   type: "attributes" | "childList";
+  attributeName: string | null;
   target: WebElement;
   addedNodes: ArrayLike<WebElement>;
 }
 
 const pendingMessage = '[data-testid="user-message"][aria-busy="true"]';
 const firstPrompt = '[data-message-id$=":initial-message"]';
+const newWorkspaceSubmit = '[data-testid="workspace-create-submit"]';
 const workspacePrefix = "workspace-deck-entry-";
 const panePrefix = "workspace-pane-";
 const workspaceEntry = `[data-testid^="${workspacePrefix}"]`;
@@ -176,7 +179,8 @@ interface DraftHandoff {
 }
 
 interface ActiveDrop {
-  border: WebElement;
+  // The New workspace composer unmounts. Its snow finishes at the captured bounds.
+  border: WebElement | null;
   bounds: Box;
   handoff?: DraftHandoff;
   position(border: WebElement, bounds: Box): void;
@@ -336,7 +340,12 @@ function mountSnowRelease(document: WebDocument, installations: Map<symbol, Styl
 
     // Both layers use the same keyframes, but each belongs to a different element.
     const animations = surface.getAnimations({ subtree: true });
-    clock.cap = syncAnimation(animations.find(a => a.animationName === snowcapAnimation), clock.cap, now);
+    const buildup = animations.find(a => a.animationName === snowcapAnimation);
+    if (buildup && clock.cap === undefined && now !== null && composer.querySelector(newWorkspaceSubmit)) {
+      // Start with a visible dusting even on a quick first send. A send resets the clock to zero buildup.
+      clock.cap = Math.min(buildup.startTime ?? now, now - 1_000);
+    }
+    clock.cap = syncAnimation(buildup, clock.cap, now);
     clock.near = syncAnimation(animations.find(a => a.animationName === snowDriftAnimation && a.effect?.target === border), clock.near, now);
     clock.far = syncAnimation(animations.find(a => a.animationName === snowDriftAnimation && a.effect?.target === surface), clock.far, now);
     return binding;
@@ -368,6 +377,7 @@ function mountSnowRelease(document: WebDocument, installations: Map<symbol, Styl
     const composer = relatedComposer(row);
     if (!composer) return;
     seen.add(row);
+    if (composer.querySelector(newWorkspaceSubmit)) return;
 
     const id = row.closest(firstPrompt)?.getAttribute("data-message-id");
     const workspace = composer.closest(workspaceEntry);
@@ -384,6 +394,16 @@ function mountSnowRelease(document: WebDocument, installations: Map<symbol, Styl
     }
     if (id && snow?.clock.firstMessageId === id) return;
     releaseSnow(composer);
+  }
+
+  function releaseOnWorkspaceLock(editor: WebElement) {
+    // On submit, Paseo preserves the New workspace draft, locks the editor and disables Send.
+    const composer = editor.closest(composerRoot);
+    if (!composer?.querySelector(`${newWorkspaceSubmit}[aria-disabled="true"]`)) return;
+    if (composer.querySelector(activeVoiceOverlay)) return;
+    if (editor.value?.trim() || composer.querySelector('[data-testid="composer-attachment-tray"]')) {
+      releaseSnow(composer);
+    }
   }
 
   function releaseSnow(composer: WebElement, handoff?: DraftHandoff) {
@@ -420,7 +440,8 @@ function mountSnowRelease(document: WebDocument, installations: Map<symbol, Styl
       drops.delete(anchor);
       drop.remove();
     };
-    drops.set(anchor, { border, bounds, handoff, position: drop.position, remove });
+    const trackedBorder = composer.querySelector(newWorkspaceSubmit) ? null : border;
+    drops.set(anchor, { border: trackedBorder, bounds, handoff, position: drop.position, remove });
     void drop.finished.then(remove);
   }
 
@@ -454,6 +475,8 @@ function mountSnowRelease(document: WebDocument, installations: Map<symbol, Styl
           if (node.matches?.(composerRoot)) changedComposers.add(node);
           for (const added of Array.from(node.querySelectorAll?.(composerRoot) ?? [])) changedComposers.add(added);
         }
+      } else if (record.attributeName === "readonly" && record.target.matches("textarea[data-composer-input][readonly]")) {
+        releaseOnWorkspaceLock(record.target);
       } else if (record.target.matches('[aria-selected="true"]')) {
         const pane = record.target.closest(workspacePane) ?? record.target.closest(workspaceEntry);
         for (const composer of Array.from(pane?.querySelectorAll(composerRoot) ?? [])) changedComposers.add(composer);
@@ -475,6 +498,7 @@ function mountSnowRelease(document: WebDocument, installations: Map<symbol, Styl
   function checkDropPositions() {
     for (const drop of drops.values()) {
       let border = drop.border;
+      if (!border) continue;
       if (border.closest(composerRoot)?.querySelector(activeVoiceOverlay)) {
         drop.remove();
         continue;
@@ -525,7 +549,7 @@ function mountSnowRelease(document: WebDocument, installations: Map<symbol, Styl
 
   refresh();
   observer.observe(document.getElementById("root") ?? body, {
-    subtree: true, childList: true, attributeFilter: ["aria-busy", "aria-selected"],
+    subtree: true, childList: true, attributeFilter: ["aria-busy", "aria-selected", "readonly"],
   });
   document.addEventListener("keydown", rememberComposer, true);
   document.addEventListener("click", rememberComposer, true);
