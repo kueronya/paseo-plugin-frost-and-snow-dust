@@ -9,10 +9,10 @@ A small winter decoration for the Paseo message composer.
 ## What you'll see
 
 - Frost etched into the composer rim, with ice crystals in the upper-right and lower-left corners and a faint glint along the right edge.
-- A snowcap that starts as a light dusting and fills in over about 30 seconds, thinning toward the rounded corners.
+- A snowcap that thins toward the rounded corners and builds up over about 30 seconds. The New workspace composer opens with some snow already on the rim.
 - Two layers of snowflakes drifting slowly above the composer.
 - The frost and snow disappear while the voice bar is open. Canceling or editing a recording brings back the same pile. Sending from voice leaves a thin dusting.
-- A short snowfall when you send. As soon as Paseo shows your message as pending, the snowcap breaks into clumps that tumble across the composer for about half a second. This works for the first message from a new workspace draft too, and the falling snow follows you into the new chat.
+- A short snowfall when you send. Snow falls from the New workspace chat composer even if you leave the message blank. It finishes falling there as the workspace opens. Inside a workspace, the snow falls when your message appears as pending. If you send from a draft tab, the falling snow follows the composer into the new chat.
 
 The colors come from the active Paseo theme, so the frost fits in with Light, Dark, and the other built-in themes. Light themes get blue ice lines, and dark themes get pale frost.
 
@@ -50,7 +50,7 @@ To turn it off, use the switch under **Settings → Plugins** or run `paseo plug
 - It decorates Paseo's built-in inline composer in the web app and the Electron desktop app. The fullscreen composer and the native iOS and Android apps stay plain.
 - With reduced motion turned on, you get the frost and a settled snowcap without drifting flakes. Sending resets the cap to a thin layer in place.
 - With forced colors active, such as Windows high contrast mode, the decoration is switched off.
-- Snow falls as soon as the message shows as pending, so it still falls if Paseo later rejects the send.
+- Accumulated snow falls as soon as Paseo starts sending, even if it later reports an error.
 - It depends on the current markup of Paseo's composer. A Paseo update that changes that markup may hide the effect until the plugin catches up.
 
 ## Development
