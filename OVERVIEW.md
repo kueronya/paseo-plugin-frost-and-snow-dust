@@ -12,4 +12,4 @@ The frost colors follow your active theme. With reduced motion enabled, the fros
 
 ## Data access
 
-The effect uses your theme, accessibility preferences, the composer layout, and the on-screen send status. On the New workspace screen it checks whether the draft contains text or attachments. All animation data stays in memory in the Paseo app on your device.
+The effect uses your theme, accessibility preferences, the composer layout, and the on-screen send status. All animation data stays in memory in the Paseo app on your device.

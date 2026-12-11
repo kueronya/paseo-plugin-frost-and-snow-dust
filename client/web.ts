@@ -86,7 +86,6 @@ interface WebAnimation {
 }
 
 interface WebElement {
-  value?: string;
   parentElement: WebElement | null;
   isConnected: boolean;
   style: { setProperty(name: string, value: string): void };
@@ -138,6 +137,7 @@ interface WebMutation {
 const pendingMessage = '[data-testid="user-message"][aria-busy="true"]';
 const firstPrompt = '[data-message-id$=":initial-message"]';
 const newWorkspaceSubmit = '[data-testid="workspace-create-submit"]';
+const newWorkspaceInitialBuildupMs = 9_000;
 const workspacePrefix = "workspace-deck-entry-";
 const panePrefix = "workspace-pane-";
 const workspaceEntry = `[data-testid^="${workspacePrefix}"]`;
@@ -342,8 +342,8 @@ function mountSnowRelease(document: WebDocument, installations: Map<symbol, Styl
     const animations = surface.getAnimations({ subtree: true });
     const buildup = animations.find(a => a.animationName === snowcapAnimation);
     if (buildup && clock.cap === undefined && now !== null && composer.querySelector(newWorkspaceSubmit)) {
-      // Start with a visible dusting even on a quick first send. A send resets the clock to zero buildup.
-      clock.cap = Math.min(buildup.startTime ?? now, now - 1_000);
+      // Give a quick Create enough snow to see when it falls. After a send, buildup starts from zero.
+      clock.cap = Math.min(buildup.startTime ?? now, now - newWorkspaceInitialBuildupMs);
     }
     clock.cap = syncAnimation(buildup, clock.cap, now);
     clock.near = syncAnimation(animations.find(a => a.animationName === snowDriftAnimation && a.effect?.target === border), clock.near, now);
@@ -397,13 +397,11 @@ function mountSnowRelease(document: WebDocument, installations: Map<symbol, Styl
   }
 
   function releaseOnWorkspaceLock(editor: WebElement) {
-    // On submit, Paseo preserves the New workspace draft, locks the editor and disables Send.
+    // New workspace locks the editor and disables Create even when the draft is empty.
     const composer = editor.closest(composerRoot);
     if (!composer?.querySelector(`${newWorkspaceSubmit}[aria-disabled="true"]`)) return;
     if (composer.querySelector(activeVoiceOverlay)) return;
-    if (editor.value?.trim() || composer.querySelector('[data-testid="composer-attachment-tray"]')) {
-      releaseSnow(composer);
-    }
+    releaseSnow(composer);
   }
 
   function releaseSnow(composer: WebElement, handoff?: DraftHandoff) {

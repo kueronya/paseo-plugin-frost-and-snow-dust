@@ -9,10 +9,10 @@ A small winter decoration for the Paseo message composer.
 ## What you'll see
 
 - Frost etched into the composer rim, with ice crystals in the upper-right and lower-left corners and a faint glint along the right edge.
-- A snowcap that starts as a light dusting and fills in over about 30 seconds, thinning toward the rounded corners.
+- A snowcap that thins toward the rounded corners and builds up over about 30 seconds. The New workspace composer opens with some snow already on the rim.
 - Two layers of snowflakes drifting slowly above the composer.
 - The frost and snow disappear while the voice bar is open. Canceling or editing a recording brings back the same pile. Sending from voice leaves a thin dusting.
-- A short snowfall when you send. In the New workspace chat composer, accumulated snow falls where you sent the message and finishes there as the chat opens. Inside a workspace, the snow falls when your message appears as pending. If you send from a draft tab, the falling snow follows the composer into the new chat.
+- A short snowfall when you send. Snow falls from the New workspace chat composer even if you leave the message blank. It finishes falling there as the workspace opens. Inside a workspace, the snow falls when your message appears as pending. If you send from a draft tab, the falling snow follows the composer into the new chat.
 
 The colors come from the active Paseo theme, so the frost fits in with Light, Dark, and the other built-in themes. Light themes get blue ice lines, and dark themes get pale frost.
 
