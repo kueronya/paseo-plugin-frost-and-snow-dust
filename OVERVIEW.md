@@ -1,4 +1,4 @@
-A dusting of snow gathers along the top of Paseo’s message box. Ice crystals frame the corners and flakes drift above it. The snowcap builds up over about 30 seconds, then tumbles off the rim when you send a message.
+Frost and Snow Dust adds a subtle winter effect to Paseo’s message box. Ice crystals frame the corners and snowflakes drift above the rim. A snowcap builds up over about 30 seconds, then tumbles off the rim when you send a message.
 
 The decoration hides while the voice bar is open. Canceling or editing a recording restores the snowcap. Sending from voice leaves a fresh dusting.
 
