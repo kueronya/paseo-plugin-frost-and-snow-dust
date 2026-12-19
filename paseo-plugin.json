@@ -3,6 +3,6 @@
   "name": "Frost and Snow Dust",
   "description": "A subtle winter effect for your composer, with frosted edges and gently drifting snow.",
   "icon": "assets/icon.png",
-  "media": ["assets/gallery-screenshot.png", "assets/gallery-demo.gif"],
+  "media": ["assets/gallery-cover.webp", "assets/gallery-screenshot.png", "assets/gallery-demo.gif"],
   "requirements": { "paseo": ">=0.20.2" }
 }
